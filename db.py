@@ -4,11 +4,17 @@ import io
 import json
 import sqlite3
 from contextlib import closing
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import cv2
 import numpy as np
+
+VN_TZ = timezone(timedelta(hours=7))                     # giờ Việt Nam (máy chủ cloud chạy UTC)
+
+
+def now_vn() -> datetime:
+    return datetime.now(VN_TZ)
 
 DB_PATH = Path(__file__).parent / "data" / "mammo.db"
 PRIORITY_ORDER = {"CAO": 0, "TRUNG BÌNH": 1, "THƯỜNG": 2}
@@ -55,12 +61,12 @@ def add_case(report: dict, overlay_rgb: "np.ndarray | bytes", case_code: str = "
         cur = c.execute(
             "INSERT INTO cases (created_at, case_code, patient_name, age, note, image_name, width, height, profile, conf,"
             " priority, top_score, n_det, detections_json, overlay_jpg, analyzed_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (datetime.now().strftime("%Y-%m-%d %H:%M:%S"), case_code.strip(), patient_name.strip(), age, note.strip(),
+            (now_vn().strftime("%Y-%m-%d %H:%M:%S"), case_code.strip(), patient_name.strip(), age, note.strip(),
              report["image"], report["size_wh"][0], report["size_wh"][1], report["profile"], report["conf"],
              report["priority"], report["top_score"], len(report["detections"]),
              json.dumps(report["detections"], ensure_ascii=False),
              bytes(overlay_rgb) if isinstance(overlay_rgb, (bytes, bytearray)) else _jpg(overlay_rgb),
-             report.get("analyzed_at") or datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
+             report.get("analyzed_at") or now_vn().strftime("%Y-%m-%d %H:%M:%S")))
         c.commit()
         return cur.lastrowid
 

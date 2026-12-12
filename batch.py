@@ -11,12 +11,18 @@ import json
 import re
 import time
 import zipfile
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 import cv2
 import numpy as np
 
 from inference import load_image_gray, run_pipeline, draw_result, result_to_dict
+
+VN_TZ = timezone(timedelta(hours=7))                     # giờ Việt Nam (máy chủ cloud chạy UTC)
+
+
+def now_vn() -> datetime:
+    return datetime.now(VN_TZ)
 
 PRIORITY_ORDER = {"CAO": 0, "TRUNG BÌNH": 1, "THƯỜNG": 2}
 PRIORITY_ICON = {"CAO": "🔴", "TRUNG BÌNH": "🟠", "THƯỜNG": "🟢"}
@@ -85,7 +91,7 @@ def analyze_one(name: str, data: bytes, det, profile: str, conf: float, classes,
     """Phân tích 1 ảnh. Không ném lỗi: lỗi ở ảnh nào chỉ đánh dấu ảnh đó để cả lô vẫn chạy tiếp."""
     settings = settings_key(profile, conf, priority_high, classes)
     ts = time.time()                                       # thời điểm khám = lúc bắt đầu phân tích ảnh này
-    at = datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M:%S")
+    at = datetime.fromtimestamp(ts, VN_TZ).strftime("%Y-%m-%d %H:%M:%S")
     try:
         arr = load_image_gray(io.BytesIO(data))
         H, W = arr.shape
@@ -344,5 +350,5 @@ def auto_note(report: dict) -> str:
 
 
 def make_info(profile: str, profile_label: str, conf: float, priority_high: float, class_names: list[str]) -> dict:
-    return {"created_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "profile": profile,
+    return {"created_at": now_vn().strftime("%Y-%m-%d %H:%M:%S"), "profile": profile,
             "profile_label": profile_label, "conf": conf, "priority_high": priority_high, "classes": class_names}
