@@ -1,0 +1,23 @@
+{
+  "default": {
+    "label": "Mặc định: YOLOv5nu (Mass) + YOLO11s (Calc)",
+    "mass": {"weights": "weights/baseline_yolov5nu.pt", "imgsz": 640},
+    "calc": {"weights": "weights/improved_yolo11s.pt", "imgsz": 1024},
+    "note": "Cấu hình chọn theo kết quả từng lớp. Chạy 2 mô hình nên chậm hơn một chút.",
+    "test": {"AP50_Mass": 0.232, "AP50_Calc": 0.188, "FP_per_img": 0.10}
+  },
+  "yolo11s": {
+    "label": "YOLO11s (một mô hình cho cả 2 lớp)",
+    "mass": {"weights": "weights/improved_yolo11s.pt", "imgsz": 1024},
+    "calc": {"weights": "weights/improved_yolo11s.pt", "imgsz": 1024},
+    "note": "Đúng với mục tiêu lộ trình (YOLO11s). Nhanh nhất vì chỉ suy luận 1 lần.",
+    "test": {"AP50_Mass": 0.199, "AP50_Calc": 0.188, "FP_per_img": 0.10}
+  },
+  "yolo11s_hn": {
+    "label": "YOLO11s-HN (hard-negative, ít báo động giả)",
+    "mass": {"weights": "weights/improved_yolo11s_hn.pt", "imgsz": 1024},
+    "calc": {"weights": "weights/improved_yolo11s_hn.pt", "imgsz": 1024},
+    "note": "mAP@0.50 tổng cao nhất trong các mô hình đơn trên test và ít báo động giả nhất.",
+    "test": {"AP50_Mass": 0.209, "AP50_Calc": 0.203, "FP_per_img": 0.06}
+  }
+}

@@ -1,0 +1,8 @@
+streamlit>=1.40
+ultralytics==8.4.220
+torch
+torchvision
+opencv-python-headless
+numpy
+pandas
+pillow

@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.venv/
+data/
+test_images/
+benchmark_cpu.csv
+
+*.csv
+baocao_*.json
+desktop.ini
+app (1).py
+/webapp/
+/cong_kiem_tra/
+data/
