@@ -4,16 +4,10 @@ __pycache__/
 data/
 test_images/
 benchmark_cpu.csv
-
 *.csv
 baocao_*.json
 desktop.ini
 app (1).py
-/webapp/
-/cong_kiem_tra/
-data/
+cong_kiem_tra/
 .streamlit/secrets.toml
 secrets.toml
-webapp/
-webapp/
-mammo_webapp/

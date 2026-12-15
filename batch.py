@@ -61,6 +61,16 @@ def encode_jpg(rgb: np.ndarray, max_side: int = 1600, quality: int = 85) -> byte
     return buf.tobytes() if ok else b""
 
 
+def encode_gray_jpg(gray: np.ndarray, max_side: int = 1600, quality: int = 88) -> bytes:
+    """Lưu ảnh xám gốc dạng JPEG để phục vụ soi lại (CLAHE / ẩn-hiện box) trong hàng đợi."""
+    h, w = gray.shape[:2]
+    s = min(1.0, max_side / max(h, w))
+    if s < 1:
+        gray = cv2.resize(gray, (int(w * s), int(h * s)), interpolation=cv2.INTER_AREA)
+    ok, buf = cv2.imencode(".jpg", gray, [cv2.IMWRITE_JPEG_QUALITY, quality])
+    return buf.tobytes() if ok else b""
+
+
 def _thumb_uri(gray: np.ndarray, side: int = 96) -> str:
     h, w = gray.shape
     s = side / max(h, w)
@@ -99,10 +109,10 @@ def analyze_one(name: str, data: bytes, det, profile: str, conf: float, classes,
         report = result_to_dict(res, name, profile, conf, (W, H), priority_high)
         report["analyzed_at"] = at
         return {"ok": True, "error": "", "analyzed_at": at, "analyzed_ts": ts, "settings": settings, "res": res, "report": report,
-                "overlay_jpg": encode_jpg(draw_result(arr, res, False)), "saved": {}}
+                "overlay_jpg": encode_jpg(draw_result(arr, res, False)), "orig_jpg": encode_gray_jpg(arr), "saved": {}}
     except Exception as e:
         return {"ok": False, "error": err_text(e), "analyzed_at": at, "analyzed_ts": ts, "settings": settings, "res": None,
-                "report": None, "overlay_jpg": b"", "saved": {}}
+                "report": None, "overlay_jpg": b"", "orig_jpg": b"", "saved": {}}
 
 
 def status_of(item: dict | None, settings: tuple) -> str:
@@ -129,7 +139,7 @@ def order_files(files, results: dict, mode: str = "asc") -> list[tuple]:
     return done + rest
 
 
-def make_entries(files, metas: dict, results: dict, settings: tuple) -> list[dict]:
+def make_entries(files, metas: dict, results: dict, settings: tuple, views: dict | None = None) -> list[dict]:
     """files: [(fid, name, data)] theo thứ tự tải lên. Chỉ lấy ảnh đã có kết quả (done/error) ứng với cài đặt hiện tại."""
     out = []
     for i, (fid, name, _data) in enumerate(files, 1):
@@ -137,9 +147,11 @@ def make_entries(files, metas: dict, results: dict, settings: tuple) -> list[dic
         if status_of(item, settings) not in ("done", "error"):
             continue
         m = metas.get(fid, {})
-        out.append({"index": i, "fid": fid, "name": name, "w": m.get("w", 0), "h": m.get("h", 0),
-                    "ok": item["ok"], "error": item["error"], "report": item["report"], "analyzed_at": item.get("analyzed_at", ""),
-                    "overlay_jpg": item["overlay_jpg"]})
+        out.append({"index": i, "fid": fid, "name": name, "view": (views or {}).get(fid, ""),
+                    "w": m.get("w", 0), "h": m.get("h", 0),
+                    "ok": item["ok"], "error": item["error"], "report": item["report"],
+                    "analyzed_at": item.get("analyzed_at", ""),
+                    "overlay_jpg": item["overlay_jpg"], "orig_jpg": item.get("orig_jpg", b"")})
     return out
 
 
@@ -178,15 +190,17 @@ def summarize(entries: list[dict]) -> dict:
 def summary_rows(entries: list[dict]) -> list[dict]:
     rows = []
     for e in sort_entries(entries):
+        view = e.get("view") or "—"
         if e["ok"]:
             r = e["report"]
             m, c = _count_classes(r)
-            rows.append({"STT": e["index"], "Ảnh": e["name"], "Thời gian khám": e["analyzed_at"], "Kích thước": f"{e['w']}×{e['h']}",
-                         "Ưu tiên": r["priority"], "Điểm cao nhất": r["top_score"], "Mass": m, "Calc": c,
-                         "Tổng tổn thương": m + c, "Thời gian (s)": r["elapsed_s"], "Trạng thái": "Hoàn tất"})
+            rows.append({"STT": e["index"], "Ảnh": e["name"], "Thế chụp": view, "Thời gian khám": e["analyzed_at"],
+                         "Kích thước": f"{e['w']}×{e['h']}", "Ưu tiên": r["priority"], "Điểm cao nhất": r["top_score"],
+                         "Mass": m, "Calc": c, "Tổng tổn thương": m + c, "Thời gian (s)": r["elapsed_s"], "Trạng thái": "Hoàn tất"})
         else:
-            rows.append({"STT": e["index"], "Ảnh": e["name"], "Thời gian khám": e["analyzed_at"], "Kích thước": f"{e['w']}×{e['h']}", "Ưu tiên": "—",
-                         "Điểm cao nhất": None, "Mass": None, "Calc": None, "Tổng tổn thương": None,
+            rows.append({"STT": e["index"], "Ảnh": e["name"], "Thế chụp": view, "Thời gian khám": e["analyzed_at"],
+                         "Kích thước": f"{e['w']}×{e['h']}", "Ưu tiên": "—", "Điểm cao nhất": None,
+                         "Mass": None, "Calc": None, "Tổng tổn thương": None,
                          "Thời gian (s)": None, "Trạng thái": f"Lỗi: {e['error']}"})
     return rows
 
@@ -194,27 +208,48 @@ def summary_rows(entries: list[dict]) -> list[dict]:
 def detection_rows(entries: list[dict]) -> list[dict]:
     rows = []
     for e in sort_entries([x for x in entries if x["ok"]]):
+        view = e.get("view") or "—"
         for d in e["report"]["detections"]:
             x1, y1, x2, y2 = d["box_xyxy"]
-            rows.append({"STT": e["index"], "Ảnh": e["name"], "Ưu tiên ảnh": e["report"]["priority"],
+            rows.append({"STT": e["index"], "Ảnh": e["name"], "Thế chụp": view, "Ưu tiên ảnh": e["report"]["priority"],
                          "Lớp": d["class"], "Điểm": d["score"], "x1": x1, "y1": y1, "x2": x2, "y2": y2})
     return rows
 
 
 # ------------------------- xuất báo cáo -------------------------
+_CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def csv_safe_cell(val):
+    """Chặn CSV formula injection (Excel/Calc thực thi ô bắt đầu bằng =, +, -, @, tab, cr)."""
+    if val is None:
+        return ""
+    if isinstance(val, str):
+        s = val.lstrip()
+        if val.startswith(("\t", "\r")) or s.startswith(_CSV_FORMULA_PREFIXES):
+            return "'" + val
+    return val
+
+
 def _csv_bytes(rows: list[dict], columns: list[str] | None = None) -> bytes:
     cols = columns or (list(rows[0]) if rows else [])
     buf = io.StringIO()
     w = csv.DictWriter(buf, fieldnames=cols, extrasaction="ignore")
     w.writeheader()
     for r in rows:
-        w.writerow({k: ("" if r.get(k) is None else r.get(k)) for k in cols})
+        w.writerow({k: csv_safe_cell(r.get(k)) for k in cols})
     return buf.getvalue().encode("utf-8-sig")            # utf-8-sig để Excel đọc đúng tiếng Việt
 
 
-SUMMARY_COLS = ["STT", "Ảnh", "Thời gian khám", "Kích thước", "Ưu tiên", "Điểm cao nhất", "Mass", "Calc", "Tổng tổn thương",
+def dataframe_to_csv_bytes(df) -> bytes:
+    """Xuất DataFrame thành CSV có BOM UTF-8 và chống CSV injection."""
+    cols = list(df.columns)
+    return _csv_bytes(df.to_dict(orient="records"), cols)
+
+
+SUMMARY_COLS = ["STT", "Ảnh", "Thế chụp", "Thời gian khám", "Kích thước", "Ưu tiên", "Điểm cao nhất", "Mass", "Calc", "Tổng tổn thương",
                 "Thời gian (s)", "Trạng thái"]
-DET_COLS = ["STT", "Ảnh", "Ưu tiên ảnh", "Lớp", "Điểm", "x1", "y1", "x2", "y2"]
+DET_COLS = ["STT", "Ảnh", "Thế chụp", "Ưu tiên ảnh", "Lớp", "Điểm", "x1", "y1", "x2", "y2"]
 
 
 def build_summary_csv(entries) -> bytes:
@@ -230,10 +265,11 @@ def build_json(entries: list[dict], patient: dict, info: dict) -> str:
     images = []
     for e in sorted(entries, key=lambda x: x["index"]):
         if e["ok"]:
-            images.append({"index": e["index"], "status": "done", **{k: v for k, v in e["report"].items()
-                                                                   if k not in ("patient", "disclaimer")}})
+            images.append({"index": e["index"], "status": "done", "view": e.get("view", ""),
+                           **{k: v for k, v in e["report"].items() if k not in ("patient", "disclaimer")}})
         else:
-            images.append({"index": e["index"], "status": "error", "image": e["name"], "error": e["error"]})
+            images.append({"index": e["index"], "status": "error", "view": e.get("view", ""),
+                           "image": e["name"], "error": e["error"]})
     return json.dumps({"report_type": "batch_summary", "created_at": info.get("created_at"), "patient": patient,
                        "model": {"profile": info.get("profile"), "label": info.get("profile_label")},
                        "settings": {"conf": info.get("conf"), "priority_high": info.get("priority_high"),
@@ -296,7 +332,8 @@ def build_html(entries: list[dict], patient: dict, info: dict) -> str:
 
     secs = []
     for e in sorted(entries, key=lambda x: x["index"]):
-        title = f"{e['index']}. {e_(e['name'])}"
+        view_tag = f" [{e_(e['view'])}]" if e.get("view") else ""
+        title = f"{e['index']}. {e_(e['name'])}{view_tag}"
         if not e["ok"]:
             secs.append(f'<section class="img"><h3>{title} {_badge("LỖI")}</h3><p class="muted">{e_(e["error"])}</p></section>')
             continue

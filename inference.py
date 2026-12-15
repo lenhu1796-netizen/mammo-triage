@@ -3,6 +3,7 @@ Tái hiện đúng pipeline trong notebook (breast_bbox, roi_window, hybrid Mass
 Chỉ dùng cho nghiên cứu/học tập, KHÔNG dùng để chẩn đoán."""
 from __future__ import annotations
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -11,6 +12,39 @@ import numpy as np
 from PIL import Image
 
 BASE_DIR = Path(__file__).parent / "models"
+STD_VIEWS = ("L-CC", "L-MLO", "R-CC", "R-MLO")
+VIEWS = STD_VIEWS + ("Khác",)
+_VIEW_RE = re.compile(r"(?:^|[^a-z0-9])([lr])[\s_-]*(cc|mlo)(?:[^a-z0-9]|$)", re.IGNORECASE)
+
+
+def guess_view(filename: str) -> str:
+    """Đoán thế chụp nhũ ảnh chuẩn (L-CC, L-MLO, R-CC, R-MLO) từ tên file nếu có."""
+    stem = Path(str(filename)).stem
+    m = _VIEW_RE.search(stem)
+    if not m:
+        return ""
+    return f"{m.group(1).upper()}-{m.group(2).upper()}"
+
+
+def apply_clahe(arr: np.ndarray, clip_limit: float = 2.5, tile_size: int = 8) -> np.ndarray:
+    """Tăng tương phản cục bộ CLAHE cho ảnh xám, giữ nguyên nền đen ngoài vùng vú."""
+    gray = cv2.cvtColor(arr, cv2.COLOR_RGB2GRAY) if arr.ndim == 3 else arr
+    if gray.dtype != np.uint8:
+        gray = gray.astype(np.uint8)
+    clahe = cv2.createCLAHE(clipLimit=max(0.5, float(clip_limit)), tileGridSize=(tile_size, tile_size))
+    out = clahe.apply(gray)
+    out[gray <= 2] = 0
+    return out
+
+
+def enhance_gray(arr: np.ndarray, use_clahe: bool = False, clip_limit: float = 2.5, invert: bool = False) -> np.ndarray:
+    """Chuẩn bị ảnh xám để bác sĩ soi tổn thương (tùy chọn CLAHE + đảo màu âm bản)."""
+    out = cv2.cvtColor(arr, cv2.COLOR_RGB2GRAY) if arr.ndim == 3 else arr.copy()
+    if use_clahe:
+        out = apply_clahe(out, clip_limit=clip_limit)
+    if invert:
+        out = 255 - out
+    return out
 
 
 # ------------------------- tiền xử lý -------------------------
@@ -114,7 +148,8 @@ class MammoDetector:
         else:
             mass = [q for q in self._raw(self.mass_model, crop_rgb, m["imgsz"], conf_min) if q[0] == 0]
             calc = [q for q in self._raw(self.calc_model, crop_rgb, c["imgsz"], conf_min) if q[0] == 1]
-        return mass + [q for q in calc if q[1] >= self.cfg["calc_min_conf"]]
+        calc_floor = min(float(conf_min), float(self.cfg.get("calc_min_conf", conf_min)))
+        return mass + [q for q in calc if q[1] >= calc_floor]
 
     def warmup(self):
         """Chạy thử 1 ảnh đen để lần dự đoán thật đầu tiên không bị chậm."""
@@ -162,29 +197,74 @@ def result_to_dict(res: Result, image_name: str, profile: str, conf: float, size
 COLORS = {0: (255, 80, 80), 1: (80, 200, 255)}      # RGB: Mass đỏ, Calc xanh
 
 
-def draw_result(arr: np.ndarray, res: Result, show_crop: bool = False) -> np.ndarray:
-    img = cv2.cvtColor(arr, cv2.COLOR_GRAY2RGB)
-    line = max(2, int(round(max(arr.shape) / 500)))
-    fs = max(0.6, max(arr.shape) / 1800)
-    if show_crop:
-        x0, y0, x1, y1 = res.crop_box
-        cv2.rectangle(img, (x0, y0), (x1, y1), (120, 255, 120), line)
-    for d in res.detections:
-        x1, y1, x2, y2 = map(int, d.box)
-        col = COLORS.get(d.cls_id, (255, 255, 0))
-        cv2.rectangle(img, (x1, y1), (x2, y2), col, line)
-        label = f"{d.cls_name.split()[0]} {d.score:.2f}"
+def _draw_boxes(img_rgb: np.ndarray, items, show_boxes: bool = True, crop_box=None, show_crop: bool = False) -> np.ndarray:
+    """Vẽ khung cắt vùng vú và khung tổn thương lên ảnh RGB. items: [(cls_id, cls_name, score, box_xyxy)]."""
+    line = max(2, int(round(max(img_rgb.shape[:2]) / 500)))
+    fs = max(0.6, max(img_rgb.shape[:2]) / 1800)
+    if show_crop and crop_box is not None:
+        x0, y0, x1, y1 = map(int, crop_box)
+        cv2.rectangle(img_rgb, (x0, y0), (x1, y1), (120, 255, 120), line)
+    if not show_boxes:
+        return img_rgb
+    for cls_id, cls_name, score, box in items:
+        x1, y1, x2, y2 = map(int, box)
+        col = COLORS.get(cls_id, (255, 255, 0))
+        cv2.rectangle(img_rgb, (x1, y1), (x2, y2), col, line)
+        label = f"{cls_name.split()[0]} {score:.2f}"
         (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, fs, 2)
         top = max(0, y1 - th - 10)
-        cv2.rectangle(img, (x1, top), (x1 + tw + 8, top + th + 10), col, -1)
-        cv2.putText(img, label, (x1 + 4, top + th + 3), cv2.FONT_HERSHEY_SIMPLEX, fs, (0, 0, 0), 2, cv2.LINE_AA)
-    return img
+        cv2.rectangle(img_rgb, (x1, top), (x1 + tw + 8, top + th + 10), col, -1)
+        cv2.putText(img_rgb, label, (x1 + 4, top + th + 3), cv2.FONT_HERSHEY_SIMPLEX, fs, (0, 0, 0), 2, cv2.LINE_AA)
+    return img_rgb
+
+
+def draw_result(arr: np.ndarray, res: Result, show_crop: bool = False, show_boxes: bool = True) -> np.ndarray:
+    img = cv2.cvtColor(arr, cv2.COLOR_GRAY2RGB) if arr.ndim == 2 else arr.copy()
+    items = [(d.cls_id, d.cls_name, d.score, d.box) for d in res.detections]
+    return _draw_boxes(img, items, show_boxes=show_boxes, crop_box=res.crop_box, show_crop=show_crop)
+
+
+def draw_detections_on_gray(arr: np.ndarray, detections: list[dict], orig_size: tuple[int, int] | None = None,
+                            show_boxes: bool = True, crop_box=None, show_crop: bool = False) -> np.ndarray:
+    """Vẽ danh sách detection dạng dict (từ DB/JSON) lên ảnh xám, tự co tỷ lệ nếu ảnh đã resize."""
+    H, W = arr.shape[:2]
+    sx = (W / orig_size[0]) if orig_size and orig_size[0] else 1.0
+    sy = (H / orig_size[1]) if orig_size and orig_size[1] else 1.0
+    img = cv2.cvtColor(arr, cv2.COLOR_GRAY2RGB) if arr.ndim == 2 else arr.copy()
+    items = []
+    for d in detections or []:
+        cname = str(d.get("class", ""))
+        cid = 0 if cname.lower().startswith("mass") else 1
+        bx = d.get("box_xyxy") or [0, 0, 0, 0]
+        scaled = [bx[0] * sx, bx[1] * sy, bx[2] * sx, bx[3] * sy]
+        items.append((cid, cname, float(d.get("score", 0.0)), scaled))
+    sc_crop = None
+    if crop_box is not None:
+        sc_crop = [crop_box[0] * sx, crop_box[1] * sy, crop_box[2] * sx, crop_box[3] * sy]
+    return _draw_boxes(img, items, show_boxes=show_boxes, crop_box=sc_crop, show_crop=show_crop)
 
 
 def crop_rois(arr: np.ndarray, res: Result):
     out = []
     for d in res.detections:
         rx1, ry1, rx2, ry2 = d.roi_box
+        if rx2 - rx1 >= 4 and ry2 - ry1 >= 4:
+            out.append((d, arr[ry1:ry2, rx1:rx2]))
+    return out
+
+
+def crop_roi_dicts(arr: np.ndarray, detections: list[dict], orig_size: tuple[int, int] | None = None):
+    """Cắt các vùng ROI từ detection dạng dict (lưu trong DB)."""
+    H, W = arr.shape[:2]
+    sx = (W / orig_size[0]) if orig_size and orig_size[0] else 1.0
+    sy = (H / orig_size[1]) if orig_size and orig_size[1] else 1.0
+    out = []
+    for d in detections or []:
+        r = d.get("roi_xyxy") or d.get("box_xyxy")
+        if not r or len(r) < 4:
+            continue
+        rx1, ry1 = max(0, int(r[0] * sx)), max(0, int(r[1] * sy))
+        rx2, ry2 = min(W, int(r[2] * sx)), min(H, int(r[3] * sy))
         if rx2 - rx1 >= 4 and ry2 - ry1 >= 4:
             out.append((d, arr[ry1:ry2, rx1:rx2]))
     return out
