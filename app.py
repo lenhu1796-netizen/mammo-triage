@@ -8,11 +8,13 @@ import streamlit as st
 from PIL import Image
 
 from inference import MammoDetector, load_profiles, draw_result, crop_rois, load_image_gray
+import auth
 import batch
 import db
 import esp_alert
 
 st.set_page_config(page_title="Mammo AI Triage", page_icon="🩻", layout="wide")
+current_user = auth.require_login()          # chưa đăng nhập thì chỉ hiện màn hình đăng nhập
 PROFILES = load_profiles()
 PROFILE = "yolo11s_hn" if "yolo11s_hn" in PROFILES else next(iter(PROFILES))   # cố định 1 cấu hình mô hình, không cho chọn trên giao diện
 ESP_TOKEN = os.environ.get("MAMMO_ESP_TOKEN", "doi-token-nay")                  # phải trùng TOKEN trong file .ino
@@ -49,6 +51,8 @@ with st.sidebar:
     esp_host = st.text_input("📟 Địa chỉ ESP32 (gửi cảnh báo)", placeholder="VD: 192.168.1.50",
                              help="Nhập IP ESP32 để tự động gửi mức ưu tiên chung của ca sau khi phân tích. "
                                   "Để trống nếu không dùng. Chỉ gửi mã bệnh nhân, không gửi họ tên.").strip()
+    st.divider()
+    auth.sidebar_user(current_user)
     st.divider()
     st.caption("⚠️ Công cụ nghiên cứu, hỗ trợ tham khảo. Không thay thế kết luận của bác sĩ.")
 

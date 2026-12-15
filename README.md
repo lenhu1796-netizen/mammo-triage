@@ -38,3 +38,15 @@ Mở http://localhost:8501 → **Phân tích ảnh** → nhập Mã bệnh nhân
 - `models/` – `model_config.json`, `profiles.json` và `weights/*.pt`
 
 Chỉ dùng cho nghiên cứu, không dùng chẩn đoán.
+
+## Đăng nhập
+
+App yêu cầu đăng nhập (`auth.py`). Tài khoản nằm trong Secrets, mật khẩu được băm PBKDF2, không lưu mật khẩu thật.
+
+1. Tạo chuỗi băm: `python make_password_hash.py`
+2. Dán vào Secrets (local: `.streamlit/secrets.toml`; Streamlit Cloud: Settings > Secrets):
+   ```toml
+   [users]
+   bacsi1 = "pbkdf2_sha256$200000$...$..."
+   ```
+3. Không đưa `secrets.toml` lên GitHub (đã có trong `.gitignore`). Mẫu: `secrets.toml.example`.

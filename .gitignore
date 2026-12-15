@@ -12,3 +12,5 @@ app (1).py
 /webapp/
 /cong_kiem_tra/
 data/
+.streamlit/secrets.toml
+secrets.toml
