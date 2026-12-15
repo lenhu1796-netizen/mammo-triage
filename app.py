@@ -19,6 +19,24 @@ PROFILES = load_profiles()
 PROFILE = "yolo11s_hn" if "yolo11s_hn" in PROFILES else next(iter(PROFILES))   # cố định 1 cấu hình mô hình, không cho chọn trên giao diện
 ESP_TOKEN = os.environ.get("MAMMO_ESP_TOKEN", "doi-token-nay")                  # phải trùng TOKEN trong file .ino
 PRIORITY_STYLE = {"CAO": ("🔴", "error"), "TRUNG BÌNH": ("🟠", "warning"), "THƯỜNG": ("🟢", "success")}
+# Màu bảng danh sách ca: (nền cả dòng, nền ô Ưu tiên) - thấp -> trung bình -> cao = xanh -> cam -> đỏ
+PRIORITY_COLOR = {"THƯỜNG": ("#1c3a2a", "#1e8449"), "TRUNG BÌNH": ("#4a3516", "#d68910"), "CAO": ("#4a1d22", "#c0392b")}
+
+
+def style_priority(df_show: pd.DataFrame, priorities: pd.Series, col: str = "Ưu tiên"):
+    """Tô màu từng dòng theo mức ưu tiên (priorities: giá trị gốc CAO / TRUNG BÌNH / THƯỜNG, cùng chỉ số với df_show)."""
+    pos = list(df_show.columns).index(col)
+
+    def row_style(row):
+        row_bg, cell_bg = PRIORITY_COLOR.get(priorities.loc[row.name], ("", ""))
+        out = [f"background-color: {row_bg}" if row_bg else "" for _ in row]
+        if cell_bg:
+            out[pos] = f"background-color: {cell_bg}; color: #ffffff; font-weight: 700"
+        return out
+
+    return df_show.style.apply(row_style, axis=1)
+
+
 CLASS_LIST = ["Mass", "Suspicious Calcification"]
 STATUS_LABEL = {"pending": "⏳ Chờ phân tích", "running": "🔄 Đang xử lý...", "done": "✅ Hoàn tất",
                 "error": "❌ Lỗi", "outdated": "⚠️ Cần phân tích lại", "unreadable": "❌ Không đọc được ảnh"}
@@ -359,12 +377,15 @@ else:
             "id": "ID", "exam_time": "Thời gian khám", "created_at": "Thời gian lưu", "case_code": "Mã bệnh nhân", "patient_name": "Họ tên", "age": "Tuổi",
             "image_name": "Ảnh", "profile": "Mô hình", "priority": "Ưu tiên", "top_score": "Điểm cao nhất",
             "n_det": "Số tổn thương", "note": "Ghi chú"})
-        st.dataframe(df_all, hide_index=True)
+        st.caption("🟢 Thường  ·  🟠 Trung bình  ·  🔴 Cao  (dòng được tô màu theo mức ưu tiên)")
+        df_show = df_all.copy()
+        df_show["Ưu tiên"] = df_show["Ưu tiên"].map(lambda p: f"{PRIORITY_STYLE[p][0]} {p}")
+        st.dataframe(style_priority(df_show, df_all["Ưu tiên"]), hide_index=True)
         st.download_button("⬇️ Xuất danh sách (CSV)", df_all.to_csv(index=False).encode("utf-8-sig"),
                            "danh_sach_ca.csv", "text/csv")
 
         st.subheader("Chi tiết ca")
-        label = {r["id"]: f"#{r['id']} · {r['case_code'] or 'không mã'} · {r['patient_name'] or '—'} · {r['priority']} · {r['exam_time']}"
+        label = {r["id"]: f"{PRIORITY_STYLE[r['priority']][0]} #{r['id']} · {r['case_code'] or 'không mã'} · {r['patient_name'] or '—'} · {r['priority']} · {r['exam_time']}"
                  for r in rows}
         pick = st.selectbox("Chọn ca", list(label), format_func=label.get)
         case = db.get_case(pick)
