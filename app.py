@@ -376,7 +376,7 @@ else:
         df_all = pd.DataFrame(rows).rename(columns={
             "id": "ID", "exam_time": "Thời gian khám", "created_at": "Thời gian lưu", "case_code": "Mã bệnh nhân", "patient_name": "Họ tên", "age": "Tuổi",
             "image_name": "Ảnh", "profile": "Mô hình", "priority": "Ưu tiên", "top_score": "Điểm cao nhất",
-            "n_det": "Số tổn thương", "note": "Ghi chú"})
+            "n_det": "Số tổn thương", "note": "Ghi chú"}).drop(columns=["Mô hình"])   # ẩn cột mô hình
         st.caption("🟢 Thường  ·  🟠 Trung bình  ·  🔴 Cao  (dòng được tô màu theo mức ưu tiên)")
         df_show = df_all.copy()
         df_show["Ưu tiên"] = df_show["Ưu tiên"].map(lambda p: f"{PRIORITY_STYLE[p][0]} {p}")
@@ -395,7 +395,7 @@ else:
                 a.image(case["overlay_jpg"], caption=f"{case['image_name']} ({case['width']}×{case['height']})")
             icon, kind = PRIORITY_STYLE.get(case["priority"], ("", "info"))
             getattr(b, kind)(f"{icon} Ưu tiên: **{case['priority']}** · điểm cao nhất {case['top_score']:.2f} · {case['n_det']} tổn thương")
-            b.caption(f"Mô hình: {case['profile']} · ngưỡng hiển thị {case['conf']}")
+            b.caption(f"Ngưỡng hiển thị {case['conf']}")
             if case["detections"]:
                 b.dataframe(pd.DataFrame([{"Lớp": d["class"], "Điểm": d["score"], "Box (x1,y1,x2,y2)": str(d["box_xyxy"])}
                                           for d in case["detections"]]), hide_index=True)
